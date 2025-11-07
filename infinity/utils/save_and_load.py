@@ -15,7 +15,10 @@ try:
     from omnistore import FSDPCheckpointer
 except ImportError:
     FSDPCheckpointer = None
-from bytedance.trainingmetrics import metrics_client
+try:
+    from bytedance.trainingmetrics import metrics_client
+except ImportError:
+    metrics_client = None
 
 import glob
 import shutil
