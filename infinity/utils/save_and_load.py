@@ -11,7 +11,10 @@ from typing import List, Optional, Tuple
 
 import torch
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
-from omnistore import FSDPCheckpointer
+try:
+    from omnistore import FSDPCheckpointer
+except ImportError:
+    FSDPCheckpointer = None
 from bytedance.trainingmetrics import metrics_client
 
 import glob
@@ -214,13 +217,16 @@ class omnistoreCheckpoint(object):
         self, args: arg_util.Args, global_it: int, next_ep: int, next_it: int, fsdp_object: FSDP, optimizer_object: torch.optim.Optimizer,
         acc_str: Optional[str] = None, eval_milestone: Optional[List[Tuple[float, float]]] = None,
     ):
+        if FSDPCheckpointer is None:
+            raise ImportError("FSDPCheckpointer is not available. Please install byted-omnistore package.")
+
         if acc_str is not None: self.acc_str = acc_str
         if eval_milestone is not None: self.eval_milestone = eval_milestone
-        
+
         stt = time.time()
         if self.ettr_reporter is not None:
             trace_id = self.ettr_reporter.start_trace(metrics_client.Stage.SAVE_CKPT)
-        
+
         checkpoint_state = {
             # 'model': {
                 # 'main_model': fsdp_object,
@@ -271,13 +277,16 @@ class omnistoreCheckpoint(object):
             self.ettr_reporter.stop_trace(trace_id)
     
     def load(self, ckpt_path, fsdp_object, optimizer_object):
+        if FSDPCheckpointer is None:
+            raise ImportError("FSDPCheckpointer is not available. Please install byted-omnistore package.")
+
         checkpoint_state = {
             'model': fsdp_object,
             # 'optimizer': optimizer_object,
             'extra_state': {}
         }
         FSDPCheckpointer.load(
-            ckpt_path, 
+            ckpt_path,
             checkpoint_state,
             load_flatten_model_optimizer=True,
         )
@@ -294,7 +303,10 @@ class omnistoreCheckpoint(object):
 def merge_ckpt(omnistore_ckpt_path, output_path, fsdp_save_flatten_model, save=False):
     print(f'merging omnistore ckpt into torch-format ckpt')
     start = time.time()
-    from omnistore.utilities.ckpt_format_tool import omnistore_ckpt_to_pytorch_ckpt
+    try:
+        from omnistore.utilities.ckpt_format_tool import omnistore_ckpt_to_pytorch_ckpt
+    except ImportError:
+        raise ImportError("omnistore is not available. Please install byted-omnistore package.")
     state_dict = omnistore_ckpt_to_pytorch_ckpt(
         save_path=omnistore_ckpt_path,
         output_path=output_path,
