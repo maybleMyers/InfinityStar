@@ -262,9 +262,19 @@ class SelfAttention(nn.Module):
                 attn_output = attn_fn(query_states.to(value_states.dtype), key_states.to(value_states.dtype), value_states, scale=scale).transpose(1, 2).reshape(B, L, C)
             else:
                 # fa2, flash_attn_func input/output should be (batch_size, seqlen, nheads, headdim)
-                from flash_attn import flash_attn_qkvpacked_func, flash_attn_func
-                attn_output = flash_attn_func(query_states.permute([0,2,1,3]).to(torch.bfloat16), key_states.permute([0,2,1,3]).to(torch.bfloat16), value_states.permute([0,2,1,3]).to(torch.bfloat16), softmax_scale=scale)
-                attn_output = attn_output.reshape(B, L, C)
+                try:
+                    from flash_attn import flash_attn_qkvpacked_func, flash_attn_func
+                    attn_output = flash_attn_func(query_states.permute([0,2,1,3]).to(torch.bfloat16), key_states.permute([0,2,1,3]).to(torch.bfloat16), value_states.permute([0,2,1,3]).to(torch.bfloat16), softmax_scale=scale)
+                    attn_output = attn_output.reshape(B, L, C)
+                except (ImportError, RuntimeError) as e:
+                    # Fallback to PyTorch native attention
+                    # scaled_dot_product_attention expects (batch, nheads, seqlen, headdim)
+                    attn_output = F.scaled_dot_product_attention(
+                        query_states.to(torch.bfloat16),  # [B, H, L, c]
+                        key_states.to(torch.bfloat16),    # [B, H, L, c]
+                        value_states.to(torch.bfloat16),  # [B, H, L, c]
+                        scale=scale
+                    ).transpose(1, 2).reshape(B, L, C)
 
                 # fa3, flash_attn_func input/output should be (batch_size, seqlen, nheads, headdim)
                 # from flash_attn_interface import flash_attn_qkvpacked_func, flash_attn_func
@@ -333,9 +343,19 @@ class SelfAttention(nn.Module):
         else:
             # oup = slow_attn(query=q, key=k, value=v, scale=self.scale, attn_mask=attn_bias_or_two_vector, dropout_p=0).transpose(1, 2).reshape(B, L, C)
             # fa2, flash_attn_func input/output should be (batch_size, seqlen, nheads, headdim)
-            from flash_attn import flash_attn_qkvpacked_func, flash_attn_func
-            oup = flash_attn_func(q.permute([0,2,1,3]).to(torch.bfloat16), k.permute([0,2,1,3]).to(torch.bfloat16), v.permute([0,2,1,3]).to(torch.bfloat16), softmax_scale=self.scale)
-            oup = oup.reshape(B, L, C)
+            try:
+                from flash_attn import flash_attn_qkvpacked_func, flash_attn_func
+                oup = flash_attn_func(q.permute([0,2,1,3]).to(torch.bfloat16), k.permute([0,2,1,3]).to(torch.bfloat16), v.permute([0,2,1,3]).to(torch.bfloat16), softmax_scale=self.scale)
+                oup = oup.reshape(B, L, C)
+            except (ImportError, RuntimeError) as e:
+                # Fallback to PyTorch native attention
+                # scaled_dot_product_attention expects (batch, nheads, seqlen, headdim)
+                oup = F.scaled_dot_product_attention(
+                    q.to(torch.bfloat16),  # [B, H, L, c]
+                    k.to(torch.bfloat16),  # [B, H, L, c]
+                    v.to(torch.bfloat16),  # [B, H, L, c]
+                    scale=self.scale
+                ).transpose(1, 2).reshape(B, L, C)
         # oup: bf16
 
         if sp_manager.sp_on():
